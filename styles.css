@@ -1,0 +1,119 @@
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 640px;
+  height: 640px;
+  overflow: hidden;
+  background: #1a1a1a;
+  font-family: system-ui, -apple-system, "Segoe UI", Inter, sans-serif;
+  color: #ffffff;
+  -webkit-font-smoothing: antialiased;
+}
+
+#stage {
+  position: relative;
+  width: 640px;
+  height: 640px;
+}
+
+#content {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-rows: 40px 56px 24px 400px 20px 36px 14px 32px 18px;
+  grid-template-columns: 1fr;
+  justify-items: center;
+  align-items: center;
+  opacity: 1;
+  transition: opacity 400ms ease;
+}
+
+#content.fading {
+  opacity: 0;
+}
+
+.dex-number {
+  grid-row: 2;
+  font-size: 56px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1;
+  letter-spacing: 0.5px;
+}
+
+.artwork-wrap {
+  grid-row: 4;
+  width: 400px;
+  height: 400px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.artwork {
+  max-width: 400px;
+  max-height: 400px;
+  object-fit: contain;
+  image-rendering: auto;
+  filter: drop-shadow(0 0 24px rgba(255, 255, 255, 0.08));
+}
+
+.name {
+  grid-row: 6;
+  font-size: 36px;
+  font-weight: 600;
+  color: #ffffff;
+  text-transform: capitalize;
+  line-height: 1;
+}
+
+.badges {
+  grid-row: 8;
+  display: flex;
+  flex-direction: row;
+  gap: 16px;
+  justify-content: center;
+  align-items: center;
+  height: 32px;
+}
+
+.badge {
+  height: 32px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  font-size: 18px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  line-height: 1;
+}
+
+.placeholder-ball {
+  width: 200px;
+  height: 200px;
+  opacity: 0.6;
+}
+
+.placeholder-text {
+  font-size: 24px;
+  font-weight: 600;
+  color: #888;
+  margin-top: 24px;
+}
+
+#placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #1a1a1a;
+}
+
+#placeholder.hidden {
+  display: none;
+}
