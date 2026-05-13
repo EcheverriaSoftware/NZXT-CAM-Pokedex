@@ -1,6 +1,6 @@
 # NZXT CAM Pokédex
 
-A static 640×640 web widget that displays a random Pokémon (artwork, National Dex number, typing) and rotates every 25 minutes. Designed for NZXT CAM's circular AIO LCD displays (e.g. Kraken Elite), but runs in any modern Chromium browser.
+A static 640×640 web widget that displays a random Pokémon (artwork, National Dex number, typing) and rotates every 5 minutes. Designed for NZXT CAM's circular AIO LCD displays (e.g. Kraken Elite), but runs in any modern Chromium browser.
 
 ## Run locally
 

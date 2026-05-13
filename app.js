@@ -1,9 +1,10 @@
 import { TYPE_COLORS, FALLBACK_TYPE_COLOR } from './types.js';
 
 const MAX_DEX_ID = 1025;
-const DEFAULT_INTERVAL_MS = 25 * 60 * 1000;
+const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
 const RETRY_DELAY_MS = 60 * 1000;
 const MAX_RETRIES = 3;
+const MAX_ATTEMPTS = MAX_RETRIES + 1;
 const CROSSFADE_MS = 400;
 const PRELOAD_LEAD_MS = 30 * 1000;
 
@@ -30,7 +31,9 @@ const els = {
 let rotationTimer = null;
 let preloadTimer = null;
 let preloadLink = null;
+let preloadedPokemon = null;
 let currentPokemon = null;
+let rotationInFlight = false;
 
 function randomPokemonId() {
   return 1 + Math.floor(Math.random() * MAX_DEX_ID);
@@ -174,6 +177,7 @@ function clearPreload() {
     preloadLink.parentNode.removeChild(preloadLink);
   }
   preloadLink = null;
+  preloadedPokemon = null;
 }
 
 function schedulePreload(msUntilRotation) {
@@ -185,6 +189,7 @@ function schedulePreload(msUntilRotation) {
     try {
       const id = randomPokemonId();
       const p = await fetchPokemonWithFallback(id);
+      preloadedPokemon = p;
       preloadLink = document.createElement('link');
       preloadLink.rel = 'preload';
       preloadLink.as = 'image';
@@ -194,8 +199,13 @@ function schedulePreload(msUntilRotation) {
   }, delay);
 }
 
-async function pickAndRender({ crossfade }) {
-  let retries = 0;
+async function pickAndRender({ crossfade, prefetched }) {
+  if (prefetched) {
+    if (crossfade) renderWithCrossfade(prefetched);
+    else applyPokemon(prefetched);
+    return true;
+  }
+  let attempts = 0;
   while (true) {
     try {
       const id = forcedPokemonId
@@ -206,8 +216,8 @@ async function pickAndRender({ crossfade }) {
       else applyPokemon(p);
       return true;
     } catch {
-      retries += 1;
-      if (retries >= MAX_RETRIES) return false;
+      attempts += 1;
+      if (attempts >= MAX_ATTEMPTS) return false;
       await new Promise(r => setTimeout(r, RETRY_DELAY_MS));
     }
   }
@@ -230,10 +240,17 @@ function scheduleNextRotation() {
 }
 
 async function onRotationTick() {
-  clearPreload();
-  await pickAndRender({ crossfade: true });
-  writeNextRotationAt(Date.now() + ROTATION_MS);
-  scheduleNextRotation();
+  if (rotationInFlight) return;
+  rotationInFlight = true;
+  try {
+    const prefetched = forcedPokemonId ? null : preloadedPokemon;
+    clearPreload();
+    await pickAndRender({ crossfade: true, prefetched });
+    writeNextRotationAt(Date.now() + ROTATION_MS);
+    scheduleNextRotation();
+  } finally {
+    rotationInFlight = false;
+  }
 }
 
 async function boot() {
@@ -248,7 +265,7 @@ async function boot() {
     !last || nextAt == null || nextAt <= now || forcedPokemonId;
 
   if (needsImmediateRotation) {
-    const ok = await pickAndRender({ crossfade: !!last });
+    const ok = await pickAndRender({ crossfade: !!last, prefetched: null });
     if (ok) {
       writeNextRotationAt(Date.now() + ROTATION_MS);
     }
