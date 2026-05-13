@@ -7,6 +7,7 @@ const MAX_RETRIES = 3;
 const MAX_ATTEMPTS = MAX_RETRIES + 1;
 const CROSSFADE_MS = 400;
 const PRELOAD_LEAD_MS = 30 * 1000;
+const RECENT_HISTORY_SIZE = 20;
 
 const params = new URLSearchParams(window.location.search);
 const intervalOverrideSec = params.get('interval');
@@ -18,6 +19,7 @@ const ROTATION_MS = intervalOverrideSec
 const LS_NEXT_ROTATION = 'pokedex:nextRotationAt';
 const LS_LAST_SHOWN = 'pokedex:lastShown';
 const LS_POKEMON_PREFIX = 'pokemon:';
+const LS_RECENT_IDS = 'recentIds';
 
 const els = {
   placeholder: document.getElementById('placeholder'),
@@ -37,6 +39,36 @@ let rotationInFlight = false;
 
 function randomPokemonId() {
   return 1 + Math.floor(Math.random() * MAX_DEX_ID);
+}
+
+function readRecentIds() {
+  try {
+    const raw = localStorage.getItem(LS_RECENT_IDS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentIds(recent) {
+  try {
+    localStorage.setItem(LS_RECENT_IDS, JSON.stringify(recent));
+  } catch {}
+}
+
+function pickNextId(recent) {
+  let id;
+  do {
+    id = randomPokemonId();
+  } while (recent.includes(id));
+  return id;
+}
+
+function recordRecentId(id) {
+  const recent = readRecentIds();
+  const next = [id, ...recent.filter(x => x !== id)].slice(0, RECENT_HISTORY_SIZE);
+  writeRecentIds(next);
 }
 
 function readCachedPokemon(id) {
@@ -116,10 +148,10 @@ async function fetchPokemonWithFallback(id, attemptsForBadId = 0) {
     return await fetchPokemon(id);
   } catch (err) {
     if (err.status && err.status >= 400 && err.status < 500 && attemptsForBadId < 1) {
-      return fetchPokemonWithFallback(randomPokemonId(), attemptsForBadId + 1);
+      return fetchPokemonWithFallback(pickNextId(readRecentIds()), attemptsForBadId + 1);
     }
     if (err.code === 'NO_ART' && attemptsForBadId < 1) {
-      return fetchPokemonWithFallback(randomPokemonId(), attemptsForBadId + 1);
+      return fetchPokemonWithFallback(pickNextId(readRecentIds()), attemptsForBadId + 1);
     }
     throw err;
   }
@@ -142,7 +174,7 @@ function renderBadges(types) {
   }
 }
 
-function applyPokemon(p) {
+function applyPokemon(p, { recordRecent = true } = {}) {
   els.dexNumber.textContent = formatDex(p.id);
   els.name.textContent = p.name;
   els.artwork.src = p.artworkUrl;
@@ -152,6 +184,9 @@ function applyPokemon(p) {
   els.content.style.display = 'grid';
   currentPokemon = p;
   writeLastShown(p);
+  if (recordRecent && !forcedPokemonId) {
+    recordRecentId(p.id);
+  }
 }
 
 function renderWithCrossfade(p) {
@@ -187,7 +222,7 @@ function schedulePreload(msUntilRotation) {
   if (delay <= 0 || forcedPokemonId) return;
   preloadTimer = setTimeout(async () => {
     try {
-      const id = randomPokemonId();
+      const id = pickNextId(readRecentIds());
       const p = await fetchPokemonWithFallback(id);
       preloadedPokemon = p;
       preloadLink = document.createElement('link');
@@ -210,7 +245,7 @@ async function pickAndRender({ crossfade, prefetched }) {
     try {
       const id = forcedPokemonId
         ? Math.max(1, Math.min(MAX_DEX_ID, parseInt(forcedPokemonId, 10) || 1))
-        : randomPokemonId();
+        : pickNextId(readRecentIds());
       const p = await fetchPokemonWithFallback(id);
       if (crossfade) renderWithCrossfade(p);
       else applyPokemon(p);
@@ -256,7 +291,7 @@ async function onRotationTick() {
 async function boot() {
   const last = readLastShown();
   if (last) {
-    applyPokemon(last);
+    applyPokemon(last, { recordRecent: false });
   }
 
   const nextAt = readNextRotationAt();
