@@ -1,41 +1,68 @@
-import { TYPE_COLORS, FALLBACK_TYPE_COLOR } from './types.js';
+import { generationOf, GEN_THEMES, romanGen } from './generations.js';
+import { renderMain } from './views/main.js';
+import { renderStats } from './views/stats.js';
 
 const MAX_DEX_ID = 1025;
 const DEFAULT_INTERVAL_MS = 5 * 60 * 1000;
+const VIEW_INTERVAL_MS_DEFAULT = 8 * 1000;
+const SLIDE_MS = 350;
+const CROSSFADE_MS = 400;
 const RETRY_DELAY_MS = 60 * 1000;
 const MAX_RETRIES = 3;
 const MAX_ATTEMPTS = MAX_RETRIES + 1;
-const CROSSFADE_MS = 400;
 const PRELOAD_LEAD_MS = 30 * 1000;
 const RECENT_HISTORY_SIZE = 20;
 
 const params = new URLSearchParams(window.location.search);
 const intervalOverrideSec = params.get('interval');
+const viewIntervalOverrideSec = params.get('viewInterval');
 const forcedPokemonId = params.get('pokemon');
+const forcedView = params.get('view'); // 'main' | 'stats'
+
 const ROTATION_MS = intervalOverrideSec
   ? Math.max(1000, parseInt(intervalOverrideSec, 10) * 1000)
   : DEFAULT_INTERVAL_MS;
 
+const VIEW_INTERVAL_MS = viewIntervalOverrideSec
+  ? Math.max(500, parseInt(viewIntervalOverrideSec, 10) * 1000)
+  : VIEW_INTERVAL_MS_DEFAULT;
+
 const LS_NEXT_ROTATION = 'pokedex:nextRotationAt';
-const LS_LAST_SHOWN = 'pokedex:lastShown';
-const LS_POKEMON_PREFIX = 'pokemon:';
+const LS_LAST_SHOWN = 'pokedex:lastShown:v2';
+const LS_POKEMON_PREFIX = 'pokemon:v2:';
 const LS_RECENT_IDS = 'recentIds';
 
+const VIEWS = [
+  { id: 'main',  render: renderMain  },
+  { id: 'stats', render: renderStats, requires: p => p.stats != null },
+];
+
 const els = {
-  placeholder: document.getElementById('placeholder'),
+  bgA: document.getElementById('bg-a'),
+  bgB: document.getElementById('bg-b'),
   content: document.getElementById('content'),
   dexNumber: document.getElementById('dex-number'),
-  artwork: document.getElementById('artwork'),
-  name: document.getElementById('name'),
-  badges: document.getElementById('badges'),
+  genLabel: document.getElementById('gen-label'),
+  viewA: document.getElementById('view-a'),
+  viewB: document.getElementById('view-b'),
+  indicator: document.getElementById('indicator'),
+  placeholder: document.getElementById('placeholder'),
 };
 
+// State
+let currentBg = 'a';      // which bg layer is opaque
+let currentView = 'a';    // which view container is on-screen
+let currentViewIndex = 0;
+let availableViews = [];
+let viewTimer = null;
 let rotationTimer = null;
 let preloadTimer = null;
 let preloadLink = null;
 let preloadedPokemon = null;
 let currentPokemon = null;
 let rotationInFlight = false;
+
+// ───── ID selection ─────
 
 function randomPokemonId() {
   return 1 + Math.floor(Math.random() * MAX_DEX_ID);
@@ -46,22 +73,16 @@ function readRecentIds() {
     const raw = localStorage.getItem(LS_RECENT_IDS);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  } catch { return []; }
 }
 
 function writeRecentIds(recent) {
-  try {
-    localStorage.setItem(LS_RECENT_IDS, JSON.stringify(recent));
-  } catch {}
+  try { localStorage.setItem(LS_RECENT_IDS, JSON.stringify(recent)); } catch {}
 }
 
 function pickNextId(recent) {
   let id;
-  do {
-    id = randomPokemonId();
-  } while (recent.includes(id));
+  do { id = randomPokemonId(); } while (recent.includes(id));
   return id;
 }
 
@@ -71,34 +92,28 @@ function recordRecentId(id) {
   writeRecentIds(next);
 }
 
+// ───── Cache ─────
+
 function readCachedPokemon(id) {
   try {
     const raw = localStorage.getItem(LS_POKEMON_PREFIX + id);
     return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 function writeCachedPokemon(p) {
-  try {
-    localStorage.setItem(LS_POKEMON_PREFIX + p.id, JSON.stringify(p));
-  } catch {}
+  try { localStorage.setItem(LS_POKEMON_PREFIX + p.id, JSON.stringify(p)); } catch {}
 }
 
 function readLastShown() {
   try {
     const raw = localStorage.getItem(LS_LAST_SHOWN);
     return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
 function writeLastShown(p) {
-  try {
-    localStorage.setItem(LS_LAST_SHOWN, JSON.stringify(p));
-  } catch {}
+  try { localStorage.setItem(LS_LAST_SHOWN, JSON.stringify(p)); } catch {}
 }
 
 function readNextRotationAt() {
@@ -109,6 +124,31 @@ function readNextRotationAt() {
 
 function writeNextRotationAt(ts) {
   localStorage.setItem(LS_NEXT_ROTATION, String(ts));
+}
+
+// ───── Fetch ─────
+
+const STAT_KEY_MAP = {
+  'hp':              'hp',
+  'attack':          'attack',
+  'defense':         'defense',
+  'special-attack':  'specialAttack',
+  'special-defense': 'specialDefense',
+  'speed':           'speed',
+};
+
+function extractStats(rawStats) {
+  if (!Array.isArray(rawStats) || rawStats.length === 0) return null;
+  const out = {};
+  for (const entry of rawStats) {
+    const slug = entry?.stat?.name;
+    const key = STAT_KEY_MAP[slug];
+    if (key) out[key] = entry.base_stat;
+  }
+  for (const k of Object.values(STAT_KEY_MAP)) {
+    if (typeof out[k] !== 'number') return null;
+  }
+  return out;
 }
 
 async function fetchPokemon(id) {
@@ -138,6 +178,8 @@ async function fetchPokemon(id) {
     name: data.name,
     types: (data.types || []).map(t => t.type.name),
     artworkUrl,
+    stats: extractStats(data.stats),
+    generation: generationOf(data.id),
   };
   writeCachedPokemon(slim);
   return slim;
@@ -157,57 +199,220 @@ async function fetchPokemonWithFallback(id, attemptsForBadId = 0) {
   }
 }
 
+// ───── Header / Background ─────
+
 function formatDex(id) {
   return '#' + String(id).padStart(4, '0');
 }
 
-function renderBadges(types) {
-  els.badges.innerHTML = '';
-  for (const t of types) {
-    const colors = TYPE_COLORS[t] || FALLBACK_TYPE_COLOR;
-    const el = document.createElement('div');
-    el.className = 'badge';
-    el.style.backgroundColor = colors.bg;
-    el.style.color = colors.fg;
-    el.textContent = t;
-    els.badges.appendChild(el);
+function paintHeader(p) {
+  els.dexNumber.textContent = formatDex(p.id);
+  if (p.generation && GEN_THEMES[p.generation]) {
+    const theme = GEN_THEMES[p.generation];
+    els.genLabel.textContent = `GEN ${romanGen(p.generation)} · ${theme.label.toUpperCase()}`;
+    els.genLabel.classList.remove('hidden');
+  } else {
+    els.genLabel.classList.add('hidden');
   }
 }
 
-function applyPokemon(p, { recordRecent = true } = {}) {
-  els.dexNumber.textContent = formatDex(p.id);
-  els.name.textContent = p.name;
-  els.artwork.src = p.artworkUrl;
-  els.artwork.alt = p.name;
-  renderBadges(p.types);
+function paintBackground(p, { animate = true } = {}) {
+  const theme = p.generation ? GEN_THEMES[p.generation] : null;
+  const bg = theme ? theme.bg : '#000000';
+
+  const curEl = currentBg === 'a' ? els.bgA : els.bgB;
+  const nextEl = currentBg === 'a' ? els.bgB : els.bgA;
+
+  if (!animate || !currentPokemon) {
+    curEl.style.background = bg;
+    return;
+  }
+  if (currentPokemon && currentPokemon.generation === p.generation) {
+    return;
+  }
+
+  nextEl.style.background = bg;
+  void nextEl.offsetWidth;
+  requestAnimationFrame(() => {
+    nextEl.classList.remove('parked');
+    nextEl.classList.add('current');
+    curEl.classList.remove('current');
+    curEl.classList.add('parked');
+  });
+  currentBg = currentBg === 'a' ? 'b' : 'a';
+}
+
+// ───── Indicator ─────
+
+function renderIndicator(activeIndex, total) {
+  if (total <= 1) {
+    els.indicator.classList.add('hidden');
+    return;
+  }
+  els.indicator.classList.remove('hidden');
+  while (els.indicator.children.length < total) {
+    const d = document.createElement('div');
+    d.className = 'dot';
+    els.indicator.appendChild(d);
+  }
+  while (els.indicator.children.length > total) {
+    els.indicator.removeChild(els.indicator.lastChild);
+  }
+  for (let i = 0; i < total; i++) {
+    els.indicator.children[i].classList.toggle('active', i === activeIndex);
+  }
+}
+
+// ───── View rendering ─────
+
+function getAvailableViews(p) {
+  const available = VIEWS.filter(v => !v.requires || v.requires(p));
+  if (available.length < VIEWS.length) {
+    console.warn(`[carousel] Pokémon #${p.id} (${p.name}) is missing stats; skipping Stats view.`);
+  }
+  return available;
+}
+
+function getViewEl(which) {
+  return which === 'a' ? els.viewA : els.viewB;
+}
+
+function renderViewInto(view, pokemon, container) {
+  container.innerHTML = '';
+  container.className = `view ${view.id}`;
+  view.render(pokemon, container);
+}
+
+function setViewClasses(el, state, viewId) {
+  // state: 'current' | 'parked' | 'leaving'
+  el.className = `view ${viewId} ${state}`;
+}
+
+function withoutTransition(el, fn) {
+  const prev = el.style.transition;
+  el.style.transition = 'none';
+  fn();
+  void el.offsetWidth;
+  el.style.transition = prev;
+}
+
+function showFirstView(p) {
+  const cur = getViewEl(currentView);
+  const other = getViewEl(currentView === 'a' ? 'b' : 'a');
+
+  let firstIndex = 0;
+  if (forcedView) {
+    const idx = availableViews.findIndex(v => v.id === forcedView);
+    if (idx >= 0) firstIndex = idx;
+  }
+  currentViewIndex = firstIndex;
+  const view = availableViews[firstIndex];
+
+  // Reset both containers without animation.
+  withoutTransition(cur, () => {
+    cur.innerHTML = '';
+    view.render(p, cur);
+    setViewClasses(cur, 'current', view.id);
+  });
+  withoutTransition(other, () => {
+    other.innerHTML = '';
+    other.className = 'view parked';
+  });
+
+  renderIndicator(firstIndex, availableViews.length);
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      cur.classList.add('entered');
+    });
+  });
+}
+
+function advanceView() {
+  if (forcedView) return;
+  if (availableViews.length <= 1) return;
+
+  const nextIndex = (currentViewIndex + 1) % availableViews.length;
+  const curEl = getViewEl(currentView);
+  const nextWhich = currentView === 'a' ? 'b' : 'a';
+  const nextEl = getViewEl(nextWhich);
+  const nextViewDef = availableViews[nextIndex];
+
+  // Render next view into parked container (instantly, off-screen right).
+  withoutTransition(nextEl, () => {
+    nextEl.innerHTML = '';
+    nextViewDef.render(currentPokemon, nextEl);
+    setViewClasses(nextEl, 'parked', nextViewDef.id);
+  });
+
+  // Trigger slide on next frame.
+  requestAnimationFrame(() => {
+    // Both transitions fire simultaneously.
+    nextEl.classList.remove('parked');
+    nextEl.classList.add('current');
+    curEl.classList.remove('current');
+    curEl.classList.add('leaving');
+
+    setTimeout(() => {
+      // Trigger Stats enter animation on incoming view.
+      nextEl.classList.add('entered');
+      // Reset old container to parked (off-screen right) instantly.
+      withoutTransition(curEl, () => {
+        curEl.innerHTML = '';
+        curEl.className = 'view parked';
+      });
+    }, SLIDE_MS);
+  });
+
+  currentView = nextWhich;
+  currentViewIndex = nextIndex;
+  renderIndicator(nextIndex, availableViews.length);
+  scheduleViewTimer();
+}
+
+function scheduleViewTimer() {
+  if (viewTimer) { clearTimeout(viewTimer); viewTimer = null; }
+  if (forcedView) return;
+  if (availableViews.length <= 1) return;
+  viewTimer = setTimeout(advanceView, VIEW_INTERVAL_MS);
+}
+
+// ───── Apply Pokémon ─────
+
+function applyPokemon(p, { recordRecent = true, animate = true } = {}) {
+  availableViews = getAvailableViews(p);
+  paintBackground(p, { animate });
+  paintHeader(p);
+  showFirstView(p);
   els.placeholder.classList.add('hidden');
-  els.content.style.display = 'grid';
+  els.content.classList.remove('hidden');
   currentPokemon = p;
   writeLastShown(p);
-  if (recordRecent && !forcedPokemonId) {
-    recordRecentId(p.id);
-  }
+  if (recordRecent && !forcedPokemonId) recordRecentId(p.id);
+  scheduleViewTimer();
 }
 
 function renderWithCrossfade(p) {
   if (!currentPokemon) {
-    applyPokemon(p);
+    applyPokemon(p, { animate: false });
     return;
   }
+  if (viewTimer) { clearTimeout(viewTimer); viewTimer = null; }
+  // Background crossfades in lockstep with the content opacity fade — PRD-Carousel §9.4.
+  paintBackground(p, { animate: true });
   els.content.classList.add('fading');
   setTimeout(() => {
-    applyPokemon(p);
+    applyPokemon(p, { animate: false });
     requestAnimationFrame(() => {
       els.content.classList.remove('fading');
     });
   }, CROSSFADE_MS);
 }
 
+// ───── Preload ─────
+
 function clearPreload() {
-  if (preloadTimer) {
-    clearTimeout(preloadTimer);
-    preloadTimer = null;
-  }
+  if (preloadTimer) { clearTimeout(preloadTimer); preloadTimer = null; }
   if (preloadLink && preloadLink.parentNode) {
     preloadLink.parentNode.removeChild(preloadLink);
   }
@@ -217,9 +422,10 @@ function clearPreload() {
 
 function schedulePreload(msUntilRotation) {
   clearPreload();
+  if (forcedPokemonId) return;
   const lead = Math.min(PRELOAD_LEAD_MS, Math.max(0, msUntilRotation - 1000));
   const delay = Math.max(0, msUntilRotation - lead);
-  if (delay <= 0 || forcedPokemonId) return;
+  if (delay <= 0) return;
   preloadTimer = setTimeout(async () => {
     try {
       const id = pickNextId(readRecentIds());
@@ -234,10 +440,12 @@ function schedulePreload(msUntilRotation) {
   }, delay);
 }
 
+// ───── Pick + render ─────
+
 async function pickAndRender({ crossfade, prefetched }) {
   if (prefetched) {
     if (crossfade) renderWithCrossfade(prefetched);
-    else applyPokemon(prefetched);
+    else applyPokemon(prefetched, { animate: false });
     return true;
   }
   let attempts = 0;
@@ -248,7 +456,7 @@ async function pickAndRender({ crossfade, prefetched }) {
         : pickNextId(readRecentIds());
       const p = await fetchPokemonWithFallback(id);
       if (crossfade) renderWithCrossfade(p);
-      else applyPokemon(p);
+      else applyPokemon(p, { animate: false });
       return true;
     } catch {
       attempts += 1;
@@ -258,11 +466,10 @@ async function pickAndRender({ crossfade, prefetched }) {
   }
 }
 
+// ───── Outer rotation ─────
+
 function scheduleNextRotation() {
-  if (rotationTimer) {
-    clearTimeout(rotationTimer);
-    rotationTimer = null;
-  }
+  if (rotationTimer) { clearTimeout(rotationTimer); rotationTimer = null; }
   let nextAt = readNextRotationAt();
   const now = Date.now();
   if (nextAt == null || nextAt <= now) {
@@ -288,32 +495,35 @@ async function onRotationTick() {
   }
 }
 
+// ───── Boot ─────
+
 async function boot() {
   const last = readLastShown();
-  if (last) {
-    applyPokemon(last, { recordRecent: false });
+  if (last && last.stats) {
+    // Migrate older v2 entries that may lack a generation field.
+    if (!last.generation) last.generation = generationOf(last.id);
+    applyPokemon(last, { recordRecent: false, animate: false });
   }
 
   const nextAt = readNextRotationAt();
   const now = Date.now();
   const needsImmediateRotation =
-    !last || nextAt == null || nextAt <= now || forcedPokemonId;
+    !last || !last.stats || nextAt == null || nextAt <= now || forcedPokemonId;
 
   if (needsImmediateRotation) {
-    const ok = await pickAndRender({ crossfade: !!last, prefetched: null });
-    if (ok) {
+    const ok = await pickAndRender({ crossfade: !!(last && last.stats), prefetched: null });
+    if (ok && !forcedPokemonId) {
       writeNextRotationAt(Date.now() + ROTATION_MS);
     }
   }
 
-  scheduleNextRotation();
+  if (!forcedPokemonId) scheduleNextRotation();
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
+    if (forcedPokemonId) return;
     const next = readNextRotationAt();
-    if (next != null && Date.now() >= next) {
-      onRotationTick();
-    }
+    if (next != null && Date.now() >= next) onRotationTick();
   });
 }
 

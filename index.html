@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div id="bg-a" class="bg-layer current"></div>
+  <div id="bg-b" class="bg-layer parked"></div>
+
   <div id="stage">
     <div id="placeholder">
       <svg class="placeholder-ball" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
@@ -18,15 +21,22 @@
       </svg>
       <div class="placeholder-text">Loading…</div>
     </div>
-    <div id="content" style="display: none;">
-      <div class="dex-number" id="dex-number"></div>
-      <div class="artwork-wrap">
-        <img class="artwork" id="artwork" alt="">
+
+    <div id="content" class="hidden">
+      <header id="dex-header">
+        <div class="dex-number" id="dex-number"></div>
+        <div class="gen-label" id="gen-label"></div>
+      </header>
+
+      <div id="view-stack">
+        <div id="view-a" class="view current"></div>
+        <div id="view-b" class="view parked"></div>
       </div>
-      <div class="name" id="name"></div>
-      <div class="badges" id="badges"></div>
+
+      <div id="indicator" class="indicator"></div>
     </div>
   </div>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>
