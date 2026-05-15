@@ -15,16 +15,16 @@ export function generationOf(dexId) {
   return null;
 }
 
-export const GEN_THEMES = {
-  1: { bg: '#3B0A12', label: 'Kanto'  },
-  2: { bg: '#2A1F04', label: 'Johto'  },
-  3: { bg: '#0A2818', label: 'Hoenn'  },
-  4: { bg: '#0F1A2E', label: 'Sinnoh' },
-  5: { bg: '#1A1A1A', label: 'Unova'  },
-  6: { bg: '#0E1438', label: 'Kalos'  },
-  7: { bg: '#2E1208', label: 'Alola'  },
-  8: { bg: '#08222E', label: 'Galar'  },
-  9: { bg: '#1F0828', label: 'Paldea' },
+export const GEN_LABELS = {
+  1: 'Kanto',
+  2: 'Johto',
+  3: 'Hoenn',
+  4: 'Sinnoh',
+  5: 'Unova',
+  6: 'Kalos',
+  7: 'Alola',
+  8: 'Galar',
+  9: 'Paldea',
 };
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];

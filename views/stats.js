@@ -1,5 +1,4 @@
 import { TYPE_COLORS, FALLBACK_TYPE_COLOR } from '../types.js';
-import { tierOf } from '../stats-tiers.js';
 
 const STAT_ROWS = [
   { key: 'hp',             label: 'HP'     },
@@ -13,7 +12,6 @@ const STAT_ROWS = [
 export function renderStats(pokemon, container) {
   const s = pokemon.stats;
   const bst = s.hp + s.attack + s.defense + s.specialAttack + s.specialDefense + s.speed;
-  const tier = tierOf(bst);
   const primaryType = pokemon.types?.[0];
   const typeColor = (TYPE_COLORS[primaryType] || FALLBACK_TYPE_COLOR).bg;
 
@@ -44,10 +42,8 @@ export function renderStats(pokemon, container) {
   }).join('');
 
   container.innerHTML = `
-    <div class="stats-name">${pokemon.name}</div>
     <div class="stats-rows">${rowsHtml}</div>
     <div class="stats-divider"></div>
     <div class="bst-number">${bst}</div>
-    <div class="bst-tier">${tier.label}</div>
   `;
 }

@@ -1,4 +1,4 @@
-import { generationOf, GEN_THEMES, romanGen } from './generations.js';
+import { generationOf, GEN_LABELS, romanGen } from './generations.js';
 import { renderMain } from './views/main.js';
 import { renderStats } from './views/stats.js';
 
@@ -38,8 +38,6 @@ const VIEWS = [
 ];
 
 const els = {
-  bgA: document.getElementById('bg-a'),
-  bgB: document.getElementById('bg-b'),
   content: document.getElementById('content'),
   dexNumber: document.getElementById('dex-number'),
   genLabel: document.getElementById('gen-label'),
@@ -50,7 +48,6 @@ const els = {
 };
 
 // State
-let currentBg = 'a';      // which bg layer is opaque
 let currentView = 'a';    // which view container is on-screen
 let currentViewIndex = 0;
 let availableViews = [];
@@ -199,7 +196,7 @@ async function fetchPokemonWithFallback(id, attemptsForBadId = 0) {
   }
 }
 
-// ───── Header / Background ─────
+// ───── Header ─────
 
 function formatDex(id) {
   return '#' + String(id).padStart(4, '0');
@@ -207,39 +204,19 @@ function formatDex(id) {
 
 function paintHeader(p) {
   els.dexNumber.textContent = formatDex(p.id);
-  if (p.generation && GEN_THEMES[p.generation]) {
-    const theme = GEN_THEMES[p.generation];
-    els.genLabel.textContent = `GEN ${romanGen(p.generation)} · ${theme.label.toUpperCase()}`;
+  const label = p.generation ? GEN_LABELS[p.generation] : null;
+  if (label) {
+    els.genLabel.textContent = `GEN ${romanGen(p.generation)} · ${label.toUpperCase()}`;
     els.genLabel.classList.remove('hidden');
   } else {
     els.genLabel.classList.add('hidden');
   }
 }
 
-function paintBackground(p, { animate = true } = {}) {
-  const theme = p.generation ? GEN_THEMES[p.generation] : null;
-  const bg = theme ? theme.bg : '#000000';
-
-  const curEl = currentBg === 'a' ? els.bgA : els.bgB;
-  const nextEl = currentBg === 'a' ? els.bgB : els.bgA;
-
-  if (!animate || !currentPokemon) {
-    curEl.style.background = bg;
-    return;
+function setBodyViewClass(viewId) {
+  for (const v of VIEWS) {
+    document.body.classList.toggle(`view-${v.id}`, v.id === viewId);
   }
-  if (currentPokemon && currentPokemon.generation === p.generation) {
-    return;
-  }
-
-  nextEl.style.background = bg;
-  void nextEl.offsetWidth;
-  requestAnimationFrame(() => {
-    nextEl.classList.remove('parked');
-    nextEl.classList.add('current');
-    curEl.classList.remove('current');
-    curEl.classList.add('parked');
-  });
-  currentBg = currentBg === 'a' ? 'b' : 'a';
 }
 
 // ───── Indicator ─────
@@ -319,6 +296,7 @@ function showFirstView(p) {
     other.className = 'view parked';
   });
 
+  setBodyViewClass(view.id);
   renderIndicator(firstIndex, availableViews.length);
 
   requestAnimationFrame(() => {
@@ -344,6 +322,11 @@ function advanceView() {
     nextViewDef.render(currentPokemon, nextEl);
     setViewClasses(nextEl, 'parked', nextViewDef.id);
   });
+
+  // Swap the body view class at slide start so chrome (e.g. gen label hide on
+  // stats) tracks the incoming view rather than the outgoing one. Per
+  // PRD-Stats §6.3, this must happen before the slide-out animation starts.
+  setBodyViewClass(nextViewDef.id);
 
   // Trigger slide on next frame.
   requestAnimationFrame(() => {
@@ -379,9 +362,8 @@ function scheduleViewTimer() {
 
 // ───── Apply Pokémon ─────
 
-function applyPokemon(p, { recordRecent = true, animate = true } = {}) {
+function applyPokemon(p, { recordRecent = true } = {}) {
   availableViews = getAvailableViews(p);
-  paintBackground(p, { animate });
   paintHeader(p);
   showFirstView(p);
   els.placeholder.classList.add('hidden');
@@ -394,15 +376,13 @@ function applyPokemon(p, { recordRecent = true, animate = true } = {}) {
 
 function renderWithCrossfade(p) {
   if (!currentPokemon) {
-    applyPokemon(p, { animate: false });
+    applyPokemon(p);
     return;
   }
   if (viewTimer) { clearTimeout(viewTimer); viewTimer = null; }
-  // Background crossfades in lockstep with the content opacity fade — PRD-Carousel §9.4.
-  paintBackground(p, { animate: true });
   els.content.classList.add('fading');
   setTimeout(() => {
-    applyPokemon(p, { animate: false });
+    applyPokemon(p);
     requestAnimationFrame(() => {
       els.content.classList.remove('fading');
     });
@@ -445,7 +425,7 @@ function schedulePreload(msUntilRotation) {
 async function pickAndRender({ crossfade, prefetched }) {
   if (prefetched) {
     if (crossfade) renderWithCrossfade(prefetched);
-    else applyPokemon(prefetched, { animate: false });
+    else applyPokemon(prefetched);
     return true;
   }
   let attempts = 0;
@@ -456,7 +436,7 @@ async function pickAndRender({ crossfade, prefetched }) {
         : pickNextId(readRecentIds());
       const p = await fetchPokemonWithFallback(id);
       if (crossfade) renderWithCrossfade(p);
-      else applyPokemon(p, { animate: false });
+      else applyPokemon(p);
       return true;
     } catch {
       attempts += 1;
@@ -502,7 +482,7 @@ async function boot() {
   if (last && last.stats) {
     // Migrate older v2 entries that may lack a generation field.
     if (!last.generation) last.generation = generationOf(last.id);
-    applyPokemon(last, { recordRecent: false, animate: false });
+    applyPokemon(last, { recordRecent: false });
   }
 
   const nextAt = readNextRotationAt();

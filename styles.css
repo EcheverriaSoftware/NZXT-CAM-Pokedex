@@ -10,28 +10,12 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* ---------- Background layers (gen theming) ---------- */
-
-.bg-layer {
-  position: fixed;
-  inset: 0;
-  width: 640px;
-  height: 640px;
-  background: #000000;
-  transition: opacity 400ms ease-out;
-  z-index: 0;
-}
-
-.bg-layer.current { opacity: 1; }
-.bg-layer.parked  { opacity: 0; }
-
 /* ---------- Stage ---------- */
 
 #stage {
   position: relative;
   width: 640px;
   height: 640px;
-  z-index: 1;
 }
 
 #placeholder {
@@ -71,14 +55,14 @@ html, body {
 #content.hidden { display: none; }
 #content.fading { opacity: 0; }
 
-/* ---------- Shared dex header (y=0 → y=120) ---------- */
+/* ---------- Shared dex header (y=0 → y=110) ---------- */
 
 #dex-header {
   position: absolute;
   top: 0;
   left: 0;
   right: 0;
-  height: 120px;
+  height: 110px;
 }
 
 .dex-number {
@@ -108,14 +92,17 @@ html, body {
 
 .gen-label.hidden { display: none; }
 
-/* ---------- View stack (y=120 → y=600) ---------- */
+/* Gen label is suppressed while the Stats view is active (PRD-Stats §5.7, §6.3). */
+body.view-stats #gen-label { visibility: hidden; }
+
+/* ---------- View stack (y=110 → y=580) ---------- */
 
 #view-stack {
   position: absolute;
-  top: 120px;
+  top: 110px;
   left: 0;
   width: 640px;
-  height: 480px;
+  height: 470px;
   overflow: hidden;
 }
 
@@ -123,7 +110,7 @@ html, body {
   position: absolute;
   inset: 0;
   width: 640px;
-  height: 480px;
+  height: 470px;
   transform: translateX(640px);
   transition: transform 350ms cubic-bezier(0.4, 0.0, 0.2, 1);
   will-change: transform;
@@ -133,11 +120,11 @@ html, body {
 .view.parked  { transform: translateX(640px); }
 .view.leaving { transform: translateX(-640px); }
 
-/* ---------- Indicator dots (y=620) ---------- */
+/* ---------- Indicator dots (strip y=600 → y=608) ---------- */
 
 .indicator {
   position: absolute;
-  top: 620px;
+  top: 600px;
   left: 0;
   right: 0;
   height: 8px;
@@ -162,22 +149,22 @@ html, body {
 .dot.active { opacity: 1.00; }
 
 /* ---------- Main Entry view ---------- */
-/* view-relative coords: artwork 0-400, name ~420, badges ~465 */
+/* view-relative coords (view-stack top=110): artwork 0–360, name 375, badges 430 */
 
 .view .main-artwork-wrap {
   position: absolute;
   top: 0;
-  left: 120px;
-  width: 400px;
-  height: 400px;
+  left: 140px;
+  width: 360px;
+  height: 360px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .view .main-artwork {
-  max-width: 400px;
-  max-height: 400px;
+  max-width: 360px;
+  max-height: 360px;
   object-fit: contain;
   image-rendering: auto;
   filter: drop-shadow(0 0 24px rgba(255, 255, 255, 0.08));
@@ -185,7 +172,7 @@ html, body {
 
 .view .main-name {
   position: absolute;
-  top: 420px;
+  top: 375px;
   left: 60px;
   right: 60px;
   text-align: center;
@@ -201,7 +188,7 @@ html, body {
 
 .view .main-badges {
   position: absolute;
-  top: 465px;
+  top: 430px;
   left: 0;
   right: 0;
   display: flex;
@@ -227,33 +214,16 @@ html, body {
 }
 
 /* ---------- Stats view ---------- */
-/* view-relative coords (subtract 120 from absolute):
-   name 20, rows 80–310 (46px pitch), divider 366, BST 390, tier 450 */
+/* view-relative coords (view-stack top=110):
+   rows 60–336, divider 360, BST 410. Name and tier removed per PRD-Stats. */
 
 .view.stats { font-variant-numeric: tabular-nums; }
 
-.view.stats .stats-name {
-  position: absolute;
-  top: 20px;
-  left: 60px;
-  right: 60px;
-  text-align: center;
-  font-size: 28px;
-  font-weight: 600;
-  color: #ffffff;
-  text-transform: capitalize;
-  line-height: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .view.stats .stats-rows {
   position: absolute;
-  top: 80px;
+  top: 60px;
   left: 60px;
   width: 520px;
-  height: 280px;
   display: flex;
   flex-direction: column;
 }
@@ -324,7 +294,7 @@ html, body {
 
 .view.stats .stats-divider {
   position: absolute;
-  top: 366px;
+  top: 360px;
   left: 140px;
   width: 360px;
   height: 1px;
@@ -333,7 +303,7 @@ html, body {
 
 .view.stats .bst-number {
   position: absolute;
-  top: 390px;
+  top: 410px;
   left: 0;
   right: 0;
   text-align: center;
@@ -345,39 +315,20 @@ html, body {
   transition: opacity 300ms ease-out 400ms;
 }
 
-.view.stats .bst-tier {
-  position: absolute;
-  top: 450px;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.60);
-  line-height: 1;
-  transition: opacity 300ms ease-out 400ms;
-}
-
 /* Stats enter animation: bars at 0 / values + BST hidden until `.entered`. */
 
 .view.stats:not(.entered) .bar-fill { width: 0; }
 .view.stats:not(.entered) .stat-value,
-.view.stats:not(.entered) .bst-number,
-.view.stats:not(.entered) .bst-tier { opacity: 0; }
+.view.stats:not(.entered) .bst-number { opacity: 0; }
 
 .view.stats.entered .stat-value,
-.view.stats.entered .bst-number,
-.view.stats.entered .bst-tier { opacity: 1; }
+.view.stats.entered .bst-number { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   .view,
   .view.stats .bar-fill,
   .view.stats .stat-value,
   .view.stats .bst-number,
-  .view.stats .bst-tier,
-  .bg-layer,
   #content {
     transition: none;
   }
